@@ -144,16 +144,17 @@ summary(modelData)
 %mess around with everything :) 
 
 
-glme_adj = fitglme(modelData, ...
+glme_adj = fitglme(modelData, ...f
     'DistNorm ~ 1 + TotCells  + scratchArea + genotype*time +  (1|wellPlate) + (1|vidNum)', ...
     'Distribution','normal','Link','identity')
 
 
-glme_rs = fitglme(modelData, ...
-    'DistNorm ~ 1 + TotCells + scratchArea + genotype*time + (1|wellPlate) + (1|vidNum) +  (1 + time|runID)', ...
-    'Distribution','normal','Link','identity')
+glme_rs = fitlme(modelData, ...
+    'DistNorm ~ 1 + TotCells + scratchArea + genotype*time + runID + (1|wellPlate) +  (1 + time|vidNum)')
 
 
+
+DistNorm ~ 1 + TotCells + scratchArea(baseline) + genotype * time + runID + (1 + time|wellPlate) +/- (1|vidNum)
 
 
 
@@ -373,6 +374,30 @@ xlim([0.4 numel(genos)+0.6]);
 ylabel('log(value / t_0), negatives set to 0');
 title(sprintf('t = %d min, GLME p = %.3g', tActual, pTp));
 hold off
+
+
+
+
+% ---- stats: nested ANOVA, well nested within genotype (random) ----
+g = removecats(sub.genotype);
+w = removecats(sub.vidNum);
+
+[pA, tblA] = anovan(sub.(yVar), {g, w}, ...
+    'nested',   [0 0; 1 0], ...          % factor 2 (well) nested in factor 1 (genotype)
+    'random',   2, ...                   % well is a random effect
+    'varnames', {'genotype','well'}, ...
+    'display',  'off');
+disp(tblA)
+pTp = pA(1);                             % genotype effect
+
+
+
+
+
+
+
+
+
 
 
 

@@ -1,13 +1,29 @@
-This is a collection of different approaches to parsing out how and whether GPNMB is a mediator of inflammation, many of the functions serve to organize and analyze outputs from Penn's INDD database
+Collection of programs used to generate all figures and carry out all analyses
 
-Cog Decline Comp serves to evaluate and plot differences in cognitive decline rates (or honestly any continuous variable) between different disease conditions and evals significance with a glme 
 
-Collective GPNMB SNP Check serves to evaluate differences in allelic frequency across various disease conditions
+Extended Data Figure 1
 
-fast SNP check: just a simple analysis using alternative SNPs
 
-GPNMB Title Gen: generates titles, reformats for easier readability
 
-snpPlotterGPNMB: generates scatter bars across different genotypes
+Figure 1)
 
-snpPlotterGPNMB2: compares allelic frequency between different disease conditions
+
+HDWGCNAMarriage_Updated_WithoutAncillaryPipeline
+
+This runs almost all of the analyses depicted in figure 1. It goes through the initial harmonization of the ALS, PD and AD datasets 
+and then proceeds with HDWGCNA and the xgboost analyses. This is figure 1B,1C,1E, and 1F.the xgboost analyses are in Extended Data Figure 2
+
+
+
+
+pseudoTimeMarriageScript runs pseudotime analysis on joint cell object it is used to generate figures
+1G, 1H, and 1I
+
+
+BrownModule_TestTrifecta
+
+This code generates the joint module stability tests covered in Extended Data Figure 3
+there is an additional "leave one out analysis" that was not covered in the paper
+
+
+

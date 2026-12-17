@@ -9,8 +9,8 @@
 #   Models      = Base + complete cases on score + age, sex, PMI, APOE e4
 #   Figure 7    = Base + >= 1 usable regional Abeta rating ("Not Avail" doesn't count)
 #   Figure 8B   = models restricted to Figure 7 donors
-#   Supp tables = Base + >= 1 usable rating in the 18 Table 9 regions
-#                 + >= 1 of CERAD / Braak 0-VI / Braak 0-3 / Thal A score
+#   Supp tables = every analysed donor: in >= 1 of the CERAD / Braak 0-VI / Thal
+#                 models or Figure 7. Blank cells = not available.
 #
 # Runs standalone. Doesn't overwrite your session objects (cc, fig_stats,
 # pathTotTable, ...); if cc / fig_stats exist it compares against them (section 6).
@@ -75,8 +75,7 @@ usable    <- !is.na(rate) & base
 fig7_used <- colnames(usable)[colSums(usable) >= 100]
 cat("Figure 7 regions used:", fig7_used, "\n")
 fig7   <- base & rowSums(usable[, fig7_used, drop = FALSE]) > 0
-tables <- base & rowSums(usable[, names(region_names)]) > 0 &
-  (!is.na(cerad) | !is.na(braak6) | !is.na(braak3) | !is.na(thal))
+tables <- (cov_ok & (!is.na(cerad) | !is.na(braak6) | !is.na(thal))) | fig7   # union of all analyses
 
 an <- list(
   "Base: Neuropath AD + genotype + age + M/F + APOE" = base,
@@ -140,12 +139,18 @@ supp8 <- data.frame(
 ab <- rate[idx, names(region_names), drop = FALSE]
 colnames(ab) <- region_names
 supp9 <- data.frame(Donor = seq_along(idx), ab, check.names = FALSE, row.names = NULL)
+in9   <- fig7[idx]                          # Figure 7 donors (>= 1 regional rating)
+supp9 <- supp9[in9, ]                       # Donor n still = Table 8 row n
+cat("Dropped from Table 9 (no regional rating): Donor", setdiff(seq_along(idx), supp9$Donor), "\n")   # expect 4
+cat("Rows in Table 9:", nrow(supp9), "\n")   # expect 619
 
-stopifnot(nrow(supp8) == nrow(supp9),
-          all(rowSums(!is.na(supp8[, 8:11])) > 0),   # no blank CERAD/Braak/Thal row
-          all(rowSums(!is.na(supp9[, -1]))  > 0))    # no blank regional row
+stopifnot(nrow(supp9) == sum(in9),
+          all(rowSums(!is.na(supp9[, -1])) > 0),   # no blank regional rows
+          !any(Reduce(`|`, an[2:8]) & !tables))      # every analysed donor is in the tables
 cat("\nRows in Supp Table 8:", nrow(supp8), "| Supp Table 9:", nrow(supp9),
     "| ages shown as 90+:", sum(supp8$`Age at death (years)` == "90+"), "\n")
+cat("Rows with no CERAD/Braak/Thal (Fig 7 only):", sum(rowSums(!is.na(supp8[, 8:11])) == 0),
+    "| rows with no regional rating (models only):", sum(rowSums(!is.na(supp9[, -1])) == 0), "\n")
 
 # ---- 8. Write -----------------------------------------------------------------
 write_book <- function(sheets, file) {
@@ -166,6 +171,3 @@ write_book(list(`Supplementary Table 9` = supp9), "Supplementary_Table_9.xlsx")
 flags <- data.frame(INDDID = P$INDDID, genotype = c("GG", "AG", "AA")[dose + 1],
                     as.data.frame(an, check.names = FALSE), check.names = FALSE)[base, ]
 write_book(list(Counts = counts, `Donor flags` = flags), "INDD_cohort_counts_INTERNAL.xlsx")
-
-
-

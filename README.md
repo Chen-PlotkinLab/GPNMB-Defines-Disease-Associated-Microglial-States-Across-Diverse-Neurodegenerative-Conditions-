@@ -22,10 +22,6 @@ This repository contains the scripts used to generate the figures and run the an
 
 Scripts are organized by figure. 
 
-## Repository structure
-
-```
-.
 ├── Figure_1/        # Data harmonization, hdWGCNA, XGBoost, pseudotime, module stability
 ├── Figure_2/        # Per-disease processing, DEG, GO, and GPNMB+ microglia analyses
 ├── Figure_3_5/      # Mixed-effects models for uptake (Fig. 3) and lipid (Fig. 5) assays
@@ -104,7 +100,7 @@ Supplementary material is referred to as Extended Data (ED) figures and Suppleme
 
 | Script | Output |
 |---|---|
-| `EveCytokineAnalysisScript1` | Cytokine panel analysis (Eve Technologies) (|
+| `EveCytokineAnalysisScript1` | Cytokine panel analysis (Eve Technologies) (ED Fig7)
 
 ## Code status and maintenance
 

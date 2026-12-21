@@ -54,7 +54,7 @@ Supplementary material is referred to as Extended Data (ED) figures and Suppleme
 |---|---|
 | `HDWGCNAMarriage_Updated_WithoutAncillaryPipeline` | Harmonizes the ALS, PD, and AD datasets, then runs hdWGCNA (Fig. 1B, 1C, 1E, 1F) and the XGBoost analyses (ED Fig. 2) |
 | `pseudoTimeMarriageScript` | Pseudotime analysis on the joint object (Fig. 1G–I) |
-| `BrownModule_TestTrifecta` | Joint module stability tests (ED Fig. 3). Also contains a leave-one-out analysis not reported in the paper |
+| `BrownModule_TestTrifecta` | Joint module stability tests (ED Fig. 3). 
 
 ### Figure 2 — GPNMB+ microglia across diseases
 
@@ -118,11 +118,11 @@ This repository is an archival record of the code used for the manuscript. It is
 
 ## License
 
-[TODO: e.g. MIT License, see `LICENSE`.]
+MIT License 
 
 ## Contact
 
-- **Code questions:** open a [GitHub Issue](../../issues), or contact Cooper K. Penner (cooper.penner@pennmedicine.upenn.edu)
+- **Code questions:** open a GITHUB issue, or contact Cooper K. Penner (cooper.penner@pennmedicine.upenn.edu)
 - **Corresponding author:** Alice S. Chen-Plotkin (alice.chenplotkin@pennmedicine.upenn.edu)
 
 Chen-Plotkin Lab, [https://chenplotkinlab.org/]

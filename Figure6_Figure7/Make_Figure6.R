@@ -1,5 +1,5 @@
-# this script reproduces figure 6 
-# manuscript version: Novemember 5th 
+# this script reproduces figure 6
+# manuscript version: Novemember 5th
 
 library(dplyr)
 library(readxl)
@@ -10,11 +10,14 @@ library(patchwork)
 library(ggnewscale)
 select <- dplyr::select
 
+# TRUE = AMP-PD analyses restricted to PD cases (Extended Data Fig. 9); FALSE = Figure 6
+pd_only <- FALSE
+
 # this script works based on our box folder, this should be updated before submission
-box <- c(file.path(Sys.getenv("USERPROFILE"), "Box"), "~/Library/CloudStorage/Box-Box", "~/Box")
+box <- c(Sys.getenv("BOX_ROOT"), file.path(Sys.getenv("USERPROFILE"), "Box"), "~/Library/CloudStorage/Box-Box", "~/Box")
 box <- box[dir.exists(box)][1]
 clin <- file.path(box, "Cooper + Marc", "GPNMB microglia paper", "Data", "Clinical")
-out <- file.path(clin, "outputs", "Figure6")
+out <- file.path(clin, "outputs", ifelse(pd_only, "Figure6_PDonly", "Figure6"))
 dir.create(out, showWarnings = FALSE)
 set.seed(1)
 
@@ -48,7 +51,7 @@ sea_don <- sea %>% semi_join(keep, by = c("donor", "region")) %>% group_by(donor
 write.csv(sea_don, file.path(out, "SEAAD_donors_MTG_DFC_MEC.csv"), row.names = FALSE)
 
 ## PANELS C AND D (SEA_AD)
-# ordinal logistic regression (polr) with age, sex, PMI and APOE4, for Braak/Thal/CERAD 
+# ordinal logistic regression (polr) with age, sex, PMI and APOE4, for Braak/Thal/CERAD
 # for memor and language slopes, same but using a linear model
 res <- NULL
 for (g in c("GPNMB", "TREM2")) {
@@ -97,11 +100,12 @@ for (a in names(sea_areas)) {
 }
 
 # PANELS B and E (AMP-PD)
-# read AMP-PD metadata, keep only inidividuals with a LB Braak stage and keep only "PD" diagnosis
+# read AMP-PD metadata, keep PD cases and controls with a LB Braak stage (PD cases only if pd_only)
 # keep all regions, samples >50 nuclei
 # models are same as above
 amp_meta <- read.csv(file.path(clin, "inputs", "AMP-PD", "clinical_metadata.csv")) %>%
   filter(case_control_other_latest == "Case" | (case_control_other_latest == "Control" & !is.na(path_braak_lb))) %>%
+  filter(!pd_only | case_control_other_latest == "Case") %>%
   transmute(donor = participant_id,
             dx = factor(ifelse(case_control_other_latest == "Case", "PD", "Control"), c("Control", "PD")),
             age = age_at_baseline, sex = factor(sex), LB = path_braak_lb, NFT = path_braak_nft)

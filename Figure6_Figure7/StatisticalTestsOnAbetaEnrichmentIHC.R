@@ -110,8 +110,7 @@ if (!nrow(pp) || !nrow(sm)) stop("No perplaque_/summary_ files found in ", resul
 pairs <- inner_join(pp, sm, by = "key", suffix = c("_pp", "_sm")) |>
   transmute(stem = stem_sm, file_pp, file_sm, matched_on = "file name")
 
-# ... then fall back to the case ID (e.g. 2002-221) for anything left over,
-# but only where that case ID is unique on both sides
+
 left_pp <- filter(pp, !file %in% pairs$file_pp)
 left_sm <- filter(sm, !file %in% pairs$file_sm)
 if (nrow(left_pp) && nrow(left_sm)) {

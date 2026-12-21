@@ -2,14 +2,17 @@
 # Make_Figure7.R
 #
 # Produces Figure 7: rs199347 (GPNMB) genotype vs. microglial GPNMB expression (SEA-AD, AMP-PD) and vs. neuropathology
-# (INDD autopsy cohort), plus one supplementary panel (SEA-AD AD pathology by genotype).
+# (INDD autopsy cohort), SEA-AD CERAD by genotype, and the two-sample Mendelian randomization (SEA-AD -> INDD CERAD).
 #
 # Run order: run SEAAD_Clinical_Build.R and AMPPD_Clinical_Build.R first; they write the donor- and cell-level
 # tables this script reads from outputs/. Make_Figure7_tables.R is not needed for this figure.
+# Also run Make_SEAAD_pseudobulk.R once: it writes SEAAD_microglia_pseudobulk.csv (microglial pseudobulk GPNMB per donor,
+# MTG/DFC/MEC, BAMs removed; MendelianRandomizationWorkflow.R steps 1-3), used for the eQTL (Fig. 7a left), Fig. 7c and the MR.
 #
 # Outputs (written to out7 unless noted):
 #   Genotype_Expression_SEAAD.pdf, Genotype_Expression_AMPPD.pdf, Genotype_Expression_stats.csv
-#   AD_Pathology_INDD.pdf, AD_pathology_stats.csv, AD_Pathology_SEAAD_supplement.pdf (-> outS)
+#   AD_Pathology_INDD.pdf, AD_pathology_stats.csv, AD_Pathology_SEAAD.pdf (Fig. 7c = CERAD panel)
+#   MR_exposure_GPNMB.csv, MR_result_two_sample.csv
 #   Cartoon_Abeta_beta_per_allele_{AD,LBD,merged}.pdf, ThalPhases_{phase,region}_betas.csv, ThalPhases_stacked_all_phases.pdf
 #   Forest_aSyn_brainstem.pdf, Forest_stats_aSyn_brainstem.csv
 # =====================================================================================================================
@@ -32,7 +35,7 @@ for (d in c(out7, outS)) dir.create(d, recursive = TRUE, showWarnings = FALSE)
 
 # required inputs; a part whose inputs are missing is skipped with a message
 inputs <- list(
-  fig7_microglia = file.path(built, c("SEAAD_dataset.xlsx", "AMPPD_dataset.xlsx", "SEAAD_cells.csv.gz", "AMPPD_cells.csv.gz")),
+  fig7_microglia = file.path(built, c("SEAAD_dataset.xlsx", "AMPPD_dataset.xlsx", "SEAAD_cells.csv.gz", "AMPPD_cells.csv.gz", "SEAAD_microglia_pseudobulk.csv")),
   fig7_indd      = file.path(in_indd, c("allPathSpreadData.xlsx", "allPathData_Cerad_Ammended.xlsx")))
 missing <- lapply(inputs, function(f) f[!file.exists(f)])
 for (k in names(missing)) if (length(missing[[k]])) message("MISSING inputs (", k, " will be skipped):\n  ", paste(missing[[k]], collapse = "\n  "))
@@ -78,6 +81,13 @@ fig7_expression <- function() {
     mutate(sex = factor(sex), GPNMB_z = as.numeric(scale(GPNMB)))
   cohorts <- list("SEA-AD" = read_donors("SEAAD_dataset.xlsx"), "AMP-PD" = read_donors("AMPPD_dataset.xlsx"))
   covariates <- c("SEA-AD" = "age + sex + pmi + apoe_e4", "AMP-PD" = "age + sex + PD")
+  # SEA-AD left panel = the MR exposure (MendelianRandomizationWorkflow.R step 5): pseudobulk GPNMB, donors with >= 50 nuclei,
+  # z(expr) ~ A + age + sex + PMI + log(n_nuclei) + APOE e4 dose (no ancestry PCs: keeps all 84 donors)
+  pseudobulk <- read.csv(file.path(built, "SEAAD_microglia_pseudobulk.csv"))
+  eqtl_donors <- cohorts[["SEA-AD"]] %>% select(-GPNMB_z) %>% inner_join(pseudobulk, by = "donor", suffix = c("", "_pb")) %>%
+    filter(n_nuclei_pb >= 50) %>% mutate(GPNMB_z = as.numeric(scale(GPNMB_logCPM)))
+  left_data <- list("SEA-AD" = eqtl_donors, "AMP-PD" = cohorts[["AMP-PD"]])
+  left_covariates <- c("SEA-AD" = "age + sex + pmi + log(n_nuclei_pb) + apoe_e4_dose", "AMP-PD" = "age + sex + PD")
   # per-nucleus module assignment (all regions) and GPNMB expression from the build outputs
   read_cells <- function(f, module_col) fread(file.path(built, f), select = c("donor", "region", module_col, "GPNMB")) %>% as.data.frame() %>% rename(module = all_of(module_col))
   cells <- bind_rows(read_cells("SEAAD_cells.csv.gz", "module_allregions") %>% mutate(cohort = "SEA-AD"),
@@ -90,10 +100,13 @@ fig7_expression <- function() {
   stats_out <- data.frame()
   for (cohort in names(cohorts)) {
     d <- cohorts[[cohort]]
-    fit <- summary(lm(as.formula(paste("GPNMB_z ~ rs199347_A_dosage +", covariates[[cohort]])), data = d))$coefficients["rs199347_A_dosage", ]
+    dl <- left_data[[cohort]]; dl$genotype <- factor(dl$rs199347, geno_levels)
+    fit <- summary(lm(as.formula(paste("GPNMB_z ~ rs199347_A_dosage +", left_covariates[[cohort]])), data = dl))$coefficients["rs199347_A_dosage", ]
+    if (cohort == "SEA-AD") write.csv(data.frame(n = nrow(dl), beta_X = fit[[1]], se_X = fit[[2]], F_stat = fit[[3]]^2, p = fit[[4]]),
+                                      file.path(out7, "MR_exposure_GPNMB.csv"), row.names = FALSE)   # denominator of the MR
     d$genotype <- factor(d$rs199347, geno_levels)
     stats_out <- rbind(stats_out, data.frame(cohort = cohort, measure = "GPNMB z-score", state = "All microglia", beta = fit[[1]], fold_AA_vs_GG = NA, p = fit[[4]]))
-    left <- ggplot(d, aes(genotype, GPNMB_z, fill = genotype)) + geom_boxplot(outlier.shape = NA, width = 0.6, linewidth = 0.3) +
+    left <- ggplot(dl, aes(genotype, GPNMB_z, fill = genotype)) + geom_boxplot(outlier.shape = NA, width = 0.6, linewidth = 0.3) +
       geom_jitter(width = 0.15, height = 0, size = 0.7, alpha = 0.7) + scale_fill_manual(values = geno_colours, guide = "none") +
       labs(x = "rs199347 genotype", y = "Microglial GPNMB (z-score)", title = cohort, subtitle = paste0("\u03b2 = ", sprintf("%.2f", fit[[1]]), " per A, P = ", fmt_p(fit[[4]]))) + theme_e
     pos <- cells %>% filter(cohort == !!cohort, !is.na(GPNMB)) %>% group_by(donor, state) %>% summarise(pct = 100 * mean(GPNMB > 0), n = n(), .groups = "drop") %>%
@@ -117,14 +130,17 @@ fig7_expression <- function() {
   write.csv(stats_out, file.path(out7, "Genotype_Expression_stats.csv"), row.names = FALSE)
 }
 
-# ---- AD pathology by genotype: INDD primary AD (Figure 7) and SEA-AD donors with AD pathology (supplement) ---------------
+# ---- AD pathology by genotype: INDD primary AD (Figure 7b) and SEA-AD eQTL donors (Figure 7c, CERAD) ---------------------
 # ordinal logistic regression, stage ~ A + age + sex + PMI + APOE e4 (number of alleles); amyloid = A score grouped from Thal (0 | 1-2 | 3 | 4-5)
+# SEA-AD: same donors as the eQTL, stage ~ A + age + sex + log(n_nuclei) + APOE e4 (MendelianRandomizationWorkflow.R step 10)
 fig7_ad_pathology <- function(indd) {
   outcomes <- list(
     Braak   = list(title = "Tau Progression\n(Braak Stage)", labels = c("0", "I", "II", "III", "IV", "V", "VI"), pal = c("#EAF1F8", "#08306B")),
     Amyloid = list(title = "Amyloid\n(A score, grouped Thal)", labels = c("A0", "A1", "A2", "A3"), pal = c("#FCE3D6", "#99000D")),
     Plaques = list(title = "Plaque Density\n(CERAD Score)", labels = c("Absent", "Sparse", "Moderate", "Frequent"), pal = c("#EDF8E9", "#006D2C")))
-  seaad <- read_excel(file.path(built, "SEAAD_dataset.xlsx"), sheet = "donor") %>% filter(!is.na(rs199347), adnc != "Not AD") %>%        # drops the 9 donors without AD pathology
+  pseudobulk <- read.csv(file.path(built, "SEAAD_microglia_pseudobulk.csv"))
+  seaad <- read_excel(file.path(built, "SEAAD_dataset.xlsx"), sheet = "donor") %>% filter(!is.na(rs199347)) %>%
+    inner_join(pseudobulk, by = "donor", suffix = c("", "_pb")) %>% filter(n_nuclei_pb >= 50) %>%
     mutate(genotype = factor(rs199347, geno_levels), A = rs199347_A_dosage, sex = factor(sex), apoe = apoe_e4_dose,
            Braak = match(as.character(braak), c("0", "I", "II", "III", "IV", "V", "VI")) - 1, Amyloid = c(0, 1, 1, 2, 3, 3)[num(thal) + 1],
            Plaques = match(cerad, c("Absent", "Sparse", "Moderate", "Frequent")) - 1)
@@ -134,8 +150,9 @@ fig7_ad_pathology <- function(indd) {
            Braak = num(Braak06), Amyloid = num(ABeta), Plaques = num(CERAD))
   ordinal <- function(data, o, cohort) {
     d <- data %>% filter(!is.na(.data[[o]]), !is.na(age), !is.na(sex), !is.na(pmi), !is.na(apoe)) %>% mutate(y = factor(.data[[o]], ordered = TRUE))
-    s <- coef(summary(polr(y ~ A + age + sex + pmi + apoe, data = d, Hess = TRUE)))["A", ]
-    data.frame(cohort = cohort, outcome = o, OR = exp(s[[1]]), lo = exp(s[[1]] - 1.96 * s[[2]]), hi = exp(s[[1]] + 1.96 * s[[2]]), p = 2 * pnorm(-abs(s[[3]])), n = nrow(d))
+    model <- c("INDD" = "y ~ A + age + sex + pmi + apoe", "SEA-AD" = "y ~ A + age + sex + log(n_nuclei_pb) + apoe")[[cohort]]
+    s <- coef(summary(polr(as.formula(model), data = d, Hess = TRUE)))["A", ]
+    data.frame(cohort = cohort, outcome = o, logOR = s[[1]], se = s[[2]], OR = exp(s[[1]]), lo = exp(s[[1]] - 1.96 * s[[2]]), hi = exp(s[[1]] + 1.96 * s[[2]]), p = 2 * pnorm(-abs(s[[3]])), n = nrow(d))
   }
   cohorts <- list("INDD" = indd_ad, "SEA-AD" = seaad)
   stats <- do.call(rbind, lapply(names(cohorts), function(k) do.call(rbind, lapply(names(outcomes), function(o) ordinal(cohorts[[k]], o, k)))))
@@ -162,12 +179,13 @@ fig7_ad_pathology <- function(indd) {
     save_pdf(wrap_plots(panels, nrow = 1) & theme(plot.margin = margin(2, 5, 2, 2)), file, 178, 110)
   }
   draw(indd_ad, "INDD", "INDD: primary AD autopsies", file.path(out7, "AD_Pathology_INDD.pdf"))
-  draw(seaad, "SEA-AD", "SEA-AD: donors with AD neuropathology", file.path(outS, "AD_Pathology_SEAAD_supplement.pdf"))
+  draw(seaad, "SEA-AD", "SEA-AD: eQTL donors", file.path(out7, "AD_Pathology_SEAAD.pdf"))
 }
 
 # ---- regional amyloid: brain cartoons (beta per A allele) and Thal-phase panel -------------------------------------------------------------
 # Model (adapted from GlobalAveragePathPerRegionRework.R): score ~ A:region + region + age + sex + APOE e4 + (1 | donor), regions with >= 100 patients
-thal_phase <- c(MF = 1, SMT = 1, TS = 1, Ang = 1, OC = 1, Cing = 1, MC = 1, OFC = 1, Amyg = 2, CS = 2, DG = 2, EC = 2, CP = 3, GP = 3, MB = 3, Med = 4, SN = 4, Pons = 5, LC = 5, CB = 5)
+# TS = thalamus/subthalamus (Phase III), MB = midbrain (Phase IV)
+thal_phase <- c(MF = 1, SMT = 1, Ang = 1, OC = 1, Cing = 1, MC = 1, OFC = 1, Amyg = 2, CS = 2, DG = 2, EC = 2, CP = 3, GP = 3, TS = 3, MB = 4, Med = 4, SN = 4, Pons = 5, LC = 5, CB = 5)
 build_regional_long <- function(wide, grp_pattern, regions, suffix, min_patients = 100) {
   apoe <- gsub(" ", "", wide$APOE)
   info <- data.frame(donor = wide$INDDID, A = dose_of(wide$rs199347), age = num(wide$AgeatDeath), sex = wide$Sex,
@@ -198,15 +216,16 @@ fig7_regional_amyloid <- function(indd) {
     region_stats <- rbind(region_stats, data.frame(disease = g, region = reg, phase = paste("Phase", thal_phase[reg]), beta = cf[, "Estimate"], p = cf[, "Pr(>|t|)"],
                                                    n_patients = sapply(reg, function(r) length(unique(long$donor[long$region == r]))), row.names = NULL))
   }
+  phase_stats$FDR <- ave(phase_stats$p, phase_stats$disease, FUN = function(p) p.adjust(p, "BH"))   # BH over the 5 phases, per disease
   write.csv(phase_stats,  file.path(out7, "ThalPhases_phase_betas.csv"), row.names = FALSE)
   write.csv(region_stats, file.path(out7, "ThalPhases_region_betas.csv"), row.names = FALSE)
-  
+
   # ---- brain cartoons: LBD (orange) and AD (teal), beta per A allele per region ----
-  dk_map <- list(MF = c("rostral middle frontal", "caudal middle frontal"), SMT = c("superior temporal", "middle temporal"), TS = "banks of superior temporal sulcus",
+  dk_map <- list(MF = c("rostral middle frontal", "caudal middle frontal"), SMT = c("superior temporal", "middle temporal"),
                  Ang = "inferior parietal", OFC = c("lateral orbitofrontal", "medial orbitofrontal"), MC = "precentral",
                  OC = c("lateral occipital", "cuneus", "pericalcarine", "lingual"),
                  Cing = c("rostral anterior cingulate", "caudal anterior cingulate", "posterior cingulate", "isthmus cingulate"), EC = "entorhinal")
-  aseg_map <- list(CS = "Hippocampus", DG = "Hippocampus", Amyg = "Amygdala", CP = c("Caudate", "Putamen"), GP = "Pallidum", MB = "ventraldc",
+  aseg_map <- list(CS = "Hippocampus", DG = "Hippocampus", Amyg = "Amygdala", CP = c("Caudate", "Putamen"), GP = "Pallidum", TS = c("Thalamus", "Thalamus Proper"), MB = "ventraldc",
                    SN = "Brain Stem", Med = "Brain Stem", Pons = "Brain Stem", LC = "Brain Stem", CB = "Cerebellum")
   key_colours <- c("Frontal" = "#8DD3C7", "Temporal" = "#FFD92F", "Parietal (angular)" = "#BEBADA", "Occipital" = "#FB8072", "Limbic" = "#80B1D3",
                    "Brainstem" = "#B3DE69", "Cerebellum" = "#FCCDE5", "Basal ganglia / thalamus" = "#BC80BD")
@@ -275,7 +294,7 @@ fig7_regional_amyloid <- function(indd) {
              brain_row(cortex_values(region_stats[region_stats$disease == "LBD", ]), subcortex_values(region_stats[region_stats$disease == "LBD", ]), beta_scale("LBD"), "LBD"))
   merged <- wrap_plots(cells, ncol = 8, widths = c(0.12, aspect[["lateral"]], gap, aspect[["medial"]], gap, aspect[["sagittal"]], gap, 1.2), heights = c(1, 1, 1))
   save_pdf(merged, file.path(out7, "Cartoon_Abeta_beta_per_allele_merged.pdf"), 138, 80)
-  
+
   # ---- Thal-phase panel: share of regional plaque grades by genotype, one column per Thal phase (AD top, LBD bottom) ----
   roman <- c("I", "II", "III", "IV", "V"); grades <- c("0", "Rare", "1+", "2+", "3+")
   disease_colour <- c(LBD = "#eb6834", AD = "#028C8C")
@@ -296,7 +315,7 @@ fig7_regional_amyloid <- function(indd) {
       scale_y_continuous(labels = c("0", "50", "100"), breaks = c(0, 0.5, 1), expand = c(0, 0)) + coord_cartesian(ylim = c(0, 1), clip = "off") +
       labs(x = NULL, y = if (show_y) "Regional scores (%)" else NULL) +
       labs(title = paste0("Phase ", roman[as.integer(sub("Phase ", "", phase))]),
-           subtitle = paste0("\u03b2 ", sprintf("%.2f", st$beta), ", P ", sub("e-0", "e-", fmt_p(st$p)))) + theme_h +
+           subtitle = paste0("\u03b2 ", sprintf("%.2f", st$beta), ", FDR ", sub("e-0", "e-", fmt_p(st$FDR)))) + theme_h +
       theme(plot.subtitle = element_text(hjust = 0.5, size = 4.6, margin = margin(0, 0, 1.2, 0))) +
       theme(axis.text.y = if (show_y) element_text(size = 5) else element_blank(), axis.ticks.y = if (show_y) element_line(linewidth = 0.25) else element_blank())
   }
@@ -352,12 +371,29 @@ fig7_forest <- function(indd) {
   draw_forest(fa, make_sets(brainstem), file.path(out7, "Forest_aSyn_brainstem.pdf"))
 }
 
+# ---- two-sample MR: SEA-AD exposure (beta_X) + INDD outcome (beta_Y) ------------------------------------------------------
+# (MendelianRandomizationWorkflow.R part C) Wald ratio; CI from the first-order delta method, as in Methods
+fig7_mr <- function() {
+  expo <- read.csv(file.path(out7, "MR_exposure_GPNMB.csv"))                                         # SEA-AD eQTL (Fig. 7a left), n = 84
+  outc <- read.csv(file.path(out7, "AD_pathology_stats.csv")) %>% filter(cohort == "INDD", outcome == "Plaques")   # INDD CERAD (Fig. 7b), n = 619
+  bx <- expo$beta_X;  sx <- expo$se_X                   # SNP -> GPNMB (SD per A allele)
+  by <- outc$logOR;   sy <- outc$se                     # SNP -> CERAD (log-odds per A allele)
+  zq <- qnorm(0.975)
+  theta <- by / bx                                      # causal log-OR per SD GPNMB
+  se_d1 <- sy / abs(bx)                                 # first-order delta: beta_X treated as fixed (TwoSampleMR default)
+  mr <- data.frame(n_X = expo$n, n_Y = outc$n, beta_X = bx, se_X = sx, F_exposure = (bx / sx)^2, beta_Y = by, se_Y = sy,
+                   OR_MR = exp(theta), OR_lo = exp(theta - zq * se_d1), OR_hi = exp(theta + zq * se_d1), p = 2 * pnorm(-abs(theta / se_d1)))
+  write.csv(mr, file.path(out7, "MR_result_two_sample.csv"), row.names = FALSE)
+  print(mr, digits = 3)
+}
+
 # ---------------------------------------------------------- RUN ---------------------------------------------------------------
 make_figure7 <- function() {
   if (has[["fig7_microglia"]]) fig7_expression()
   if (has[["fig7_indd"]]) {
     indd <- load_indd()
-    if (has[["fig7_microglia"]]) fig7_ad_pathology(indd)   # also needs SEAAD_dataset.xlsx (supplement)
+    if (has[["fig7_microglia"]]) fig7_ad_pathology(indd)   # also needs SEAAD_dataset.xlsx (Fig. 7c)
+    if (has[["fig7_microglia"]]) fig7_mr()
     fig7_regional_amyloid(indd)
     fig7_forest(indd)
   }
